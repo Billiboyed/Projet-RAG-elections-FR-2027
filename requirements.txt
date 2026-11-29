@@ -1,9 +1,10 @@
 # Environnement Python 3.13 - Projet RAG Élections FR 2027
+# Bornes resserrées après le smoke test du 29/11/2026 (llama-index 0.14.26 validé)
 
-# Orchestration RAG
-llama-index>=0.12,<0.14
-llama-index-embeddings-mistralai>=0.3
-llama-index-llms-mistralai>=0.5
+# Orchestration RAG (core et connecteurs alignés sur la même génération 0.14.x / 0.12.x)
+llama-index>=0.14.26,<0.15
+llama-index-llms-mistralai>=0.12,<0.13
+llama-index-embeddings-mistralai>=0.3,<1
 
 # Chargement de configuration (clé API via .env, jamais dans le code)
 python-dotenv>=1.0

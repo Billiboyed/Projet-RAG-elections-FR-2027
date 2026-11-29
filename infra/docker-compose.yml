@@ -1,0 +1,27 @@
+# Stack d'infrastructure locale - Projet RAG Élections FR 2027
+# Usage : docker compose up -d (depuis ce dossier)
+# Les identifiants viennent du .env à la racine du repo (jamais en dur ici).
+
+services:
+  postgres:
+    # Image officielle pgvector : PostgreSQL 16 + extension vectorielle préinstallée
+    image: pgvector/pgvector:pg16
+    container_name: rag-elections-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # Exposé uniquement en local (localhost:5432)
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Persistance des données entre les redémarrages du conteneur
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

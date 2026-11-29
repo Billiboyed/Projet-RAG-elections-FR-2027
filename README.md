@@ -39,6 +39,22 @@ infra           Docker Compose, configuration
 docs            Architecture, décisions, résultats d'évaluation
 ```
 
+## Lancer la base de données (PostgreSQL + pgvector)
+
+Prérequis : Docker Desktop démarré, `.env` renseigné à la racine (voir `.env.example`).
+
+```powershell
+# Depuis la racine du repo. --env-file est requis : le .env est à la racine,
+# pas dans infra/ où docker compose le cherche par défaut.
+docker compose --env-file .env -f infra/docker-compose.yml up -d
+
+# Vérifier que la base répond
+docker exec -it rag-elections-postgres psql -U rag_user -d rag_elections -c "SELECT 1;"
+
+# Arrêter (le -v supprime les données : ne l'utiliser que pour repartir de zéro)
+# docker compose --env-file .env -f infra/docker-compose.yml down [-v]
+```
+
 ## Statut
 
  :construction: Projet en cours. MVP en 12-14 semaines, démarré en novembre 2026.
