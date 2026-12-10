@@ -38,6 +38,26 @@ erDiagram
 - Index HNSW `vector_cosine_ops` : recherche ANN en distance cosinus.
 - `candidat` : slug dérivé du nom de fichier, filtrable par candidat.
 
+## Leçons techniques (semaine 50 de 2026) : idempotence partielle de l'upsert
+
+**Leçon 1 : l'idempotence ne couvre que les colonnes du `DO UPDATE SET`.**
+
+L'upsert `ON CONFLICT (source_file, chunk_index) DO UPDATE` mettait à jour `texte` et `embedding` mais **pas `candidat`**. Corriger le calcul du slug dans le code puis ré-ingérer ne changeait donc **rien en base** pour les lignes existantes : une colonne dérivée calculée à l'ingestion doit figurer dans le `DO UPDATE SET`, sinon une correction de son calcul ne se propage jamais aux lignes déjà stockées. Règle retenue : toute colonne dérivée de l'ingestion est listée dans le `DO UPDATE SET`.
+
+**Leçon 2 : la casse est le bug silencieux des regex.**
+
+Le slug était calculé par `re.sub(r"-(programme|patrimoine).*", ...)` sur des fichiers nommés `...-Programme.pdf`, `...-Declaration.pdf` (majuscules). `re.sub` étant sensible à la casse par défaut, **aucun suffixe n'était jamais retiré** : tous les slugs en base contenaient `-programme` ou `-declaration` depuis la semaine 49, sans aucune erreur. Correctif : `flags=re.IGNORECASE` + test unitaire de régression sur le slug. Un `re.sub` qui ne matche pas retourne la chaîne inchangée, il ne prévient jamais.
+
+```mermaid
+flowchart LR
+  fix["Correction du calcul de slug\ndans ingest.py"] --> rerun["Ré-ingestion\n(idempotente)"]
+  rerun --> upsert["ON CONFLICT ... DO UPDATE\nSET candidat = EXCLUDED.candidat"]
+  upsert --> base["Slugs corrigés en base\n(8 candidats propres)"]
+  rerun -. "sans la correction de l'upsert" .-> stale["Lignes existantes inchangées\n(ancien slug conservé)"]
+```
+
+H5 (slug résiduel) est résolue le 10/12/2026 ; l'hypothèse « slug dérivé du nom de fichier » reste valable pour le MVP, table de référence `candidats` toujours prévue au front.
+
 ## Hypothèses simplifiantes posées pour le MVP ⚠️
 
 > **Objet de cette section** : rendre explicites les raccourcis volontaires du MVP, pour les revisiter facilement au passage vers un produit final. Chaque hypothèse indique le déclencheur qui doit pousser à la revoir.

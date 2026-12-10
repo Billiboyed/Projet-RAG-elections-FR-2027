@@ -119,7 +119,7 @@ def embed(texts: list[str]) -> list[list[float]]:
 
 
 def ingest_file(conn, pdf_path: Path) -> int:
-    candidat = re.sub(r"-(programme|patrimoine).*", "", pdf_path.stem).lower()
+    candidat = re.sub(r"-(programme|patrimoine|declaration).*", "", pdf_path.stem, flags=re.IGNORECASE).lower()
     print(f"[ingest] {pdf_path.name} -> candidat='{candidat}'")
     pages = extract_pdf_text(pdf_path)
     if not pages:
@@ -135,7 +135,9 @@ def ingest_file(conn, pdf_path: Path) -> int:
                                         chunk_index, texte, embedding)
                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (source_file, chunk_index)
-                   DO UPDATE SET texte = EXCLUDED.texte, embedding = EXCLUDED.embedding""",
+                   DO UPDATE SET candidat = EXCLUDED.candidat,
+                                 texte = EXCLUDED.texte,
+                                 embedding = EXCLUDED.embedding""",
                 (
                     candidat,
                     pdf_path.name,
