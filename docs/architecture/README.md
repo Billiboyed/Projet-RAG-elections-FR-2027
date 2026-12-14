@@ -9,6 +9,7 @@ Documentation d'architecture du projet RAG Élections FR 2027, construite au fil
 | [01-vue-globale.md](01-vue-globale.md) | Vue d'ensemble : briques, flux ingestion et requête | ✅ V1 |
 | [02-securite.md](02-securite.md) | Sécurité et data privacy : clé API, .env, périmètre des données | 🚧 À venir |
 | [03-ingestion.md](03-ingestion.md) | Pipeline d'ingestion : extraction, chunking, embeddings, pgvector, hypothèses MVP | ✅ V1 |
+| [04-retrieval-generation.md](04-retrieval-generation.md) | Retrieval dense et génération avec citations : ask.py, opérateur cosinus, prompt strict, hypothèses H11-H15 | ✅ V1 |
 
 ## Règles du dossier
 
