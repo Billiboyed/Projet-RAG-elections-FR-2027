@@ -4,6 +4,7 @@
 venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Données volumineuses (les PDF sources sont versionnés dans data/raw)
 data/processed/
