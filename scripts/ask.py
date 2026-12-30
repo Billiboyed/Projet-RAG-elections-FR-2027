@@ -20,6 +20,7 @@ Hypotheses MVP (detail dans docs/architecture/03-ingestion.md et
 
 import argparse
 import os
+import sys
 
 import psycopg2
 from dotenv import load_dotenv
@@ -118,6 +119,10 @@ def generate_answer(question: str, results: list[dict]) -> str:
 # --- Bloc 4 : CLI -------------------------------------------------------------
 
 def main() -> None:
+    # Console Windows souvent en cp1252 : forcer UTF-8 sinon UnicodeEncodeError
+    # sur les extraits contenant des caracteres hors cp1252 (ex. fleche →).
+    sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(
         description="Retrieval dense : question -> top-k chunks pgvector.")
     parser.add_argument("question", help="la question posee (entre guillemets)")
