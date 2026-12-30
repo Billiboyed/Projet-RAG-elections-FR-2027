@@ -24,6 +24,7 @@ Hypotheses simplificatrices MVP (numeration continue, cf. docs/architecture/
 
 import argparse
 import os
+import sys
 
 import psycopg2
 from dotenv import load_dotenv
@@ -104,6 +105,10 @@ def rrf(dense: list[dict], bm25: list[dict], top_k: int = TOP_K) -> list[dict]:
 
 
 def main() -> None:
+    # Console Windows souvent en cp1252 : forcer UTF-8 sinon UnicodeEncodeError
+    # sur les extraits contenant des caracteres hors cp1252 (ex. fleche →).
+    sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(description="Retrieval hybride dense + BM25 (fusion RRF)")
     parser.add_argument("query", help="question / requete utilisateur")
     parser.add_argument("--candidat", default=None, help="filtre slug candidat, ex. marine-le-pen")

@@ -16,3 +16,7 @@ pgvector>=0.3
 # Extraction texte des PDF (phase ingestion, semaine 49)
 # Borne alignee sur llama-index-readers-file (exige pypdf>=6.1.3,<7)
 pypdf>=6.1.3,<7
+
+# Tests unitaires (tests/, fonctions pures uniquement - jamais d'API Mistral)
+# Borne alignee sur la version validee en session (pytest 9.2.0)
+pytest>=9.2,<10
