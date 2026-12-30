@@ -58,6 +58,26 @@ flowchart LR
 
 H5 (slug résiduel) est résolue le 10/12/2026 ; l'hypothèse « slug dérivé du nom de fichier » reste valable pour le MVP, table de référence `candidats` toujours prévue au front.
 
+## Leçons techniques (semaine 51 de 2026) : la qualité du texte extrait conditionne le retrieval
+
+**Leçon 1 : mesurer par sous-catégorie avant de corriger (coupures PDF).**
+
+L'extraction pypdf laissait les coupures de fin de ligne dans le texte, sous **deux formes** : collée (`envi-ron`) et espacée (`béné - fice`). Un premier correctif regex ne traitait que la forme collée ; le compteur global `LIKE '% - %'` (28 chunks, forme espacée uniquement) ne bougeait pas, laissant croire à un échec du correctif. Ce n'est qu'en listant le contexte exact de chaque tiret (`re.findall(r'.{0,20}-.{0,20}')`) que la deuxième forme est apparue. Règle : quand un correctif « ne marche pas », décomposer la mesure par sous-catégorie avant de changer de piste.
+
+```mermaid
+flowchart LR
+  extrait["Texte extrait pypdf"] --> coupure["Coupures de fin de ligne\n2 formes : 'po- liticiens' ET 'béné - fice'"]
+  coupure --> fix["regex ingest.py\nr'(\\w)\\s?-\\s+(?=\\w)' -> r'\\1'\n(semaine 51)"]
+  fix --> fts["tsvector/BM25\nvoit enfin les mots entiers"]
+  fix -.-> dense["Embeddings (dense)\nrecalculés sur texte propre\n(ré-ingestion idempotente)"]
+```
+
+Correctif appliqué par page **avant** le chunking ; chiffres : `'% - %'` 28 → 4 chunks, mentions de « retraite » enfin comparables entre ILIKE et tsvector. Effet de bord accepté : un tiret d'incise légitime (« mot - mot ») serait aussi recollé. Autres artefacts tolérés (H3/H4) : lettrines détachées (« T ouchés »), mots collés (« LAPRÉSIDENCE »).
+
+**Leçon 2 : `ts_rank` n'est pas normalisé.**
+
+Les scores `ts_rank` n'ont pas d'échelle signifiante (0,02 vs 0,34 selon la densité de lexèmes). On ne compare jamais `ts_rank` avec le cosinus du dense : la fusion hybride (04-retrieval-generation.md) utilise les **rangs** (RRF), jamais les scores bruts.
+
 ## Hypothèses simplifiantes posées pour le MVP ⚠️
 
 > **Objet de cette section** : rendre explicites les raccourcis volontaires du MVP, pour les revisiter facilement au passage vers un produit final. Chaque hypothèse indique le déclencheur qui doit pousser à la revoir.
@@ -74,6 +94,8 @@ H5 (slug résiduel) est résolue le 10/12/2026 ; l'hypothèse « slug dérivé d
 | H8 | Ingestion **totale et manuelle** (pas d'incrémental, pas de détection de nouveau/ changé) | Relancer ingère tout à nouveau (idempotent grâce à l'upsert, mais coûte des appels embeddings inutiles) | Phase scraping planifié : détection par hash de fichier/contenu pour n'embedder que le changé |
 | H9 | Les données sources sont **statiques et fiables** (pas de versioning des programmes) | Pas de suivi des mises à jour d'un même programme | Scraping : ajouter `version` / `date_collecte` dans la table et garder l'historique |
 | H10 | Pas de garde-fou sur le **coût/quotas API** pendant l'ingestion (pas de batching rétry) | Un échec API en cours de route → relancer tout le fichier | Volumes plus grands : retry par chunk, checkpoint de reprise, log des coûts |
+| H16 | **Suivi des migrations manuel** (pas d'outil type Alembic ni table schema_migrations) ; table `chunks` créée par `ingest.py`, FTS par `infra/migrations/002_fts_bm25.sql` | Une base reconstruite depuis le repo ne retrouve son schéma que si les migrations sont rejouées à la main dans l'ordre | Dès la 2e migration avec dépendance : introduire une table `schema_migrations` ou un outil |
+| H17 | **Corpus réduit : 37 chunks** (certains PDF sont des scans non extraits par pypdf, ignorés silencieusement en semaine 49) | Couverture thématique lacunaire (ex. « retraite » présent en toutes lettres dans ~11 chunks seulement) ; retrieval et évals à prendre avec prudence | Avant la phase évaluation : identifier les PDF scannés, trouver des versions texte ou OCR ; rendu `[WARN]` d'ingestion à surveiller |
 
 **Convention** : toute future hypothèse simplificatrice ajoutée à ce document (ou aux suivants) doit figurer dans ce type de tableau avec son déclencheur de révision, pour que le passage MVP → produit final soit un checklist plutôt qu'une archéologie.
 

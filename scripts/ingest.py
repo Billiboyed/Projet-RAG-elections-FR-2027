@@ -15,7 +15,8 @@ Hypotheses simplificatrices MVP (detail et declencheurs de revision dans
 docs/architecture/03-ingestion.md, section H1-H10) :
 - H1 : chunking par heuristique mot=token (pas de vrai tokenizer).
 - H2 : 800 tokens / overlap 100 fixes pour tous les documents.
-- H3/H4 : extraction pypdf ordre lineaire, pas de nettoyage du texte.
+- H3/H4 : extraction pypdf ordre lineaire, nettoyage minimal : recollage des
+  coupures de fin de ligne uniquement (autres artefacts acceptes, ex. mots glues).
 - H5 : slug candidat derive du nom de fichier (pas de table de reference).
 - H8 : ingestion totale (idempotente par upsert, pas d'incremental).
 """
@@ -76,6 +77,11 @@ def extract_pdf_text(pdf_path: Path) -> list[tuple[int, str]]:
     pages = []
     for i, page in enumerate(reader.pages, start=1):
         texte = page.extract_text() or ""
+        # Nettoyage coupures de fin de ligne, les deux formes produites par pypdf :
+        # "po- liticiens" et "béné - fice" -> "politiciens", "bénéfice".
+        # Revisé si des tirets d'incise legitimes ("mot - mot") sont mal recollés
+        # (H3/H4 : nettoyage minimal, cf. docs/architecture/03-ingestion.md).
+        texte = re.sub(r"(\w)\s?-\s+(?=\w)", r"\1", texte)
         if texte.strip():
             pages.append((i, texte))
     return pages

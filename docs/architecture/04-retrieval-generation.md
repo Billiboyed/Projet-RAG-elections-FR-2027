@@ -1,6 +1,6 @@
-# 04 - Retrieval dense et génération avec citations
+# 04 - Retrieval hybride et génération avec citations
 
-**Statut** : semaine 50 de 2026 (phase 3 : retrieval + génération)
+**Statut** : V1 semaine 50 de 2026 (dense + génération) ; **V2 semaine 51 de 2026** (retrieval hybride dense + BM25, fusion RRF)
 
 ## Schéma du flux de requête
 
@@ -33,6 +33,26 @@ Le script `scripts/ask.py` transforme la question en embedding avec le **même m
 | Hors périmètre (quiche lorraine) | « Information absente des documents fournis » malgré chunks renvoyés (scores 0,71-0,73) |
 | Sujet politique absent (agriculture, Mélenchon) | Refus propre : le LLM ne bricole pas avec des chunks hors-sujet |
 
+## V2 (semaine 51 de 2026) : retrieval hybride dense + BM25, fusion RRF
+
+`scripts/search.py` ajoute la branche lexicale au retrieval : le BM25 est fourni par le plein texte natif de PostgreSQL (`infra/migrations/002_fts_bm25.sql` : colonne `tsv` générée `to_tsvector('french', texte)` + index GIN), interrogée par `websearch_to_tsquery` et scorée par `ts_rank`. La fusion avec le dense pgvector se fait par **Reciprocal Rank Fusion** : chaque chunk reçoit la somme de 1/(60 + rang) sur les listes où il apparaît. On ne mélange jamais les scores bruts (cosinus et `ts_rank` n'ont pas d'échelle commune), seulement les rangs. `ask.py` réutilise ce retrieval hybride pour la génération.
+
+```mermaid
+flowchart TD
+  q["Question utilisateur"] --> embq["mistral-embed\nembedding question (1024d)"]
+  q --> tsq["websearch_to_tsquery('french', question)"]
+  embq --> dense["Dense : pgvector\ncosinus, index HNSW\ntop 20 (+ filtre candidat)"]
+  tsq --> bm25["BM25 : tsvector @@ query\nts_rank, index GIN\ntop 20 (+ filtre candidat)"]
+  dense --> rrf["Fusion RRF\nscore = Σ 1/(60 + rang)\ntop k"]
+  bm25 --> rrf
+  rrf --> ctx["Contexte numéroté [n]\n(source, page, texte)"]
+  ctx --> llm["mistral-small-latest\nprompt système strict"]
+  q --> llm
+  llm --> rep["Réponse citée [n]\nou 'Information absente'"]
+```
+
+Pourquoi hybride : le dense capte la similarité de sens (paraphrases), le BM25 les mots-clés exacts (noms propres, sigles, chiffres) ; sur le corpus, la requête « énergie nucléaire » voit son top 1 remporté par un chunk **concordant** `dense+bm25`. Validation du 23-30/12/2026 : fusion et filtre `--candidat` conformes ; garde-fou de génération toujours propre (la réponse sur Poutou cite uniquement les chunks Poutou malgré des chunks Arthaud dans le contexte global) ; cas d'observation pour les évals phase 5 : citation `[1][2]` possiblement approximative sur la mesure « retraite à 60 ans » (visible dans [1] seulement).
+
 ## Hypothèses simplifiantes posées pour le MVP ⚠️
 
 > Convention : chaque hypothèse indique son déclencheur de révision (cf. 03-ingestion.md).
@@ -40,7 +60,7 @@ Le script `scripts/ask.py` transforme la question en embedding avec le **même m
 | # | Hypothèse simplificatrice | Conséquence si elle devient fausse | Déclencheur de révision |
 |---|---|---|---|
 | H11 | **k=5 par défaut** (fixe, non calibré) | Trop grand = bruit dans le contexte LLM ; trop petit = passages manqués | Évals phase 5 : mesurer précision@k pour k=3/5/8 |
-| H12 | **Retrieval dense uniquement** (pas de BM25 ni reranking) | Chunks bruités dans le top-k (observé : chunk marché du travail à 0,806 sur question énergie) | Évals : si le bruit dégrade les réponses → hybride BM25 + reranking (rerank.mistral) |
+| H12 | ~~**Retrieval dense uniquement**~~ **Résolue en semaine 51 de 2026** : retrieval hybride dense + BM25 (tsvector/GIN), fusion RRF dans `scripts/search.py` | Reranking croisé (rerank.mistral) toujours absent | Évals phase 5 : si le bruit persiste → ajouter un reranker après la fusion RRF |
 | H13 | **Pas de seuil de rejet par score** (le garde-fou est uniquement le prompt LLM) | Le retrieval renvoie toujours k chunks, même sans rapport ; le LLM filtre seul | Évals : durcir le prompt ou seuil `score < X → ne pas injecter` |
 | H14 | **Détection de candidat non automatique** (filtre `--candidat` manuel) | Question nommant un candidat → retrieval global, bruit des autres candidats | Front/API : parsing de la question ou sélection de candidat dans l'UI |
 | H15 | **Prompt system en dur dans le script** (pas de prompt registry) | Itération prompt = modification de code + commit | Multi-questions / A-B testing → externaliser les prompts (fichiers versionnés) |

@@ -1,17 +1,20 @@
-"""Retrieval dense : question -> embedding Mistral -> plus proches chunks pgvector.
+"""Retrieval hybride + generation avec citations : question -> RRF -> reponse LLM.
 
 Usage (depuis la racine du repo, venv active, Postgres up) :
     python scripts/ask.py "que propose Marine Le Pen sur l'energie ?"
-    python scripts/ask.py "..." --candidat marine-le-pen --k 5
+    python scripts/ask.py "..." --candidat marine-le-pen --k 5 --generer
 
 Conventions projet :
 - Cle API et identifiants DB lus depuis .env (jamais en dur, jamais cote client).
-- Embedding de la question via l'API Mistral, depuis ce script serveur uniquement.
+- Embedding de la question et generation via l'API Mistral, depuis ce script
+  serveur uniquement.
 - Meme modele mistral-embed que l'ingestion : les deux vecteurs compares
   doivent vivre dans le meme espace (regle 1 du retrieval dense).
 
-Hypotheses MVP (detail dans docs/architecture/03-ingestion.md, H1-H10) :
-- Retrieval dense uniquement (pas de BM25 ni reranking pour l'instant).
+Hypotheses MVP (detail dans docs/architecture/03-ingestion.md et
+04-retrieval-generation.md, H1-H17) :
+- Retrieval HYBRIDE dense + BM25 fusionnes par RRF (semaine 51 de 2026,
+  implementation dans scripts/search.py, reutilisee ici).
 - k fixe (defaut 5), filtre candidat optionnel (slugs propres depuis H5).
 """
 
@@ -46,33 +49,39 @@ def embed_question(question: str) -> list:
 # --- Bloc 3 : retrieval dense dans pgvector -----------------------------------
 
 def retrieve(conn, question: str, k: int = 5, candidat: str | None = None) -> list[dict]:
-    """Top-k chunks les plus proches de la question (distance cosinus <=>).
+    """Top-k chunks par retrieval HYBRIDE : dense pgvector + BM25, fusion RRF.
+
+    Reutilise scripts/search.py (meme repertoire, import au runtime).
+    Le "score" expose est le score RRF (somme de 1/(60+rang), sans unite) :
+    ce n'est plus un cosinus, seul l'ordre compte.
 
     Regles pgvector :
     - l'operateur de la requete doit correspondre a l'operateur de l'index
-      (HNSW vector_cosine_ops) sinon pas d'index scan ;
-    - le score affiche est 1 - distance cosinus (0 = orthogonaux, 1 = identiques).
-    """
-    vec = "[" + ",".join(str(x) for x in embed_question(question)) + "]"
-    query = """
-        SELECT candidat, source_file, page_start, page_end, chunk_index,
-               1 - (embedding <=> %s::vector) AS score, texte
-        FROM chunks
-    """
-    params = [vec]
-    if candidat:
-        query += " WHERE candidat = %s"
-        params.append(candidat)
-    query += " ORDER BY embedding <=> %s::vector LIMIT %s"
-    params += [vec, k]
+      (HNSW vector_cosine_ops) sinon pas d'index scan.
 
+    Limite MVP : page_end non remontee par search.py, la citation affiche
+    la page de debut du chunk uniquement.
+    """
+    from search import search_dense, search_bm25, rrf, LIST_SIZE  # noqa: F401
+
+    vec = embed_question(question)
     with conn.cursor() as cur:
-        cur.execute(query, params)
-        return [
-            {"candidat": r[0], "source": r[1], "pages": (r[2], r[3]),
-             "chunk": r[4], "score": r[5], "texte": r[6]}
-            for r in cur.fetchall()
-        ]
+        dense = search_dense(cur, vec, candidat)
+        bm25 = search_bm25(cur, question, candidat)
+    fused = rrf(dense, bm25, top_k=k)
+
+    return [
+        {
+            "candidat": f["hit"]["candidat"],
+            "source": f["hit"]["source"],
+            "pages": (f["hit"]["page"], f["hit"]["page"]),
+            "chunk": f["hit"]["idx"],
+            "score": f["rrf"],
+            "texte": f["hit"]["texte"],
+            "via": "+".join(f["sources"]),
+        }
+        for f in fused
+    ]
 
 
 # --- Bloc 5 : génération avec citations ---------------------------------------
@@ -130,8 +139,8 @@ def main() -> None:
         print("Aucun chunk trouve.")
         return
     for i, r in enumerate(results, 1):
-        print(f"[{i}] score={r['score']:.3f} | {r['candidat']} | "
-              f"{r['source']} p.{r['pages'][0]}-{r['pages'][1]}")
+        print(f"[{i}] rrf={r['score']:.4f} | {r['candidat']} | {r['via']} | "
+              f"{r['source']} p.{r['pages'][0]}")
         print(f"    {r['texte'][:200]}\n")
 
     if args.generer:
